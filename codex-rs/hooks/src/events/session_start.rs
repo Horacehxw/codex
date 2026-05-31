@@ -255,13 +255,18 @@ fn parse_completed(
                         });
                     }
                     if let Some(additional_context) = parsed.additional_context {
+                        let presentation = if parsed.universal.suppress_output {
+                            common::AdditionalContextPresentation::Hidden
+                        } else {
+                            common::AdditionalContextPresentation::Visible
+                        };
                         common::append_additional_context(
                             &mut entries,
                             &mut additional_contexts_for_model,
                             additional_context,
+                            presentation,
                         );
                     }
-                    let _ = parsed.universal.suppress_output;
                     if handler.event_name == HookEventName::SessionStart
                         && !parsed.universal.continue_processing
                     {
@@ -298,6 +303,7 @@ fn parse_completed(
                         &mut entries,
                         &mut additional_contexts_for_model,
                         additional_context,
+                        common::AdditionalContextPresentation::Visible,
                     );
                 }
             }
@@ -380,6 +386,60 @@ mod tests {
             vec![HookOutputEntry {
                 kind: HookOutputEntryKind::Context,
                 text: "hello from hook".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn suppress_output_hides_session_start_context_entry() {
+        let parsed = parse_completed(
+            &handler(),
+            run_result(
+                Some(0),
+                r#"{"suppressOutput":true,"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"hidden startup context"}}"#,
+                "",
+            ),
+            /*turn_id*/ None,
+        );
+
+        assert_eq!(
+            parsed.data,
+            SessionStartHandlerData {
+                should_stop: false,
+                stop_reason: None,
+                additional_contexts_for_model: vec!["hidden startup context".to_string()],
+            }
+        );
+        assert_eq!(parsed.completed.run.status, HookRunStatus::Completed);
+        assert_eq!(parsed.completed.run.entries, Vec::new());
+    }
+
+    #[test]
+    fn suppress_output_preserves_session_start_stop_entry() {
+        let parsed = parse_completed(
+            &handler(),
+            run_result(
+                Some(0),
+                r#"{"suppressOutput":true,"continue":false,"stopReason":"pause","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"hidden before stop"}}"#,
+                "",
+            ),
+            /*turn_id*/ None,
+        );
+
+        assert_eq!(
+            parsed.data,
+            SessionStartHandlerData {
+                should_stop: true,
+                stop_reason: Some("pause".to_string()),
+                additional_contexts_for_model: vec!["hidden before stop".to_string()],
+            }
+        );
+        assert_eq!(parsed.completed.run.status, HookRunStatus::Stopped);
+        assert_eq!(
+            parsed.completed.run.entries,
+            vec![HookOutputEntry {
+                kind: HookOutputEntryKind::Stop,
+                text: "pause".to_string(),
             }]
         );
     }
@@ -475,6 +535,31 @@ mod tests {
                 text: "hello from subagent hook".to_string(),
             }]
         );
+    }
+
+    #[test]
+    fn suppress_output_hides_subagent_start_context_entry() {
+        let parsed = parse_completed(
+            &handler_for(HookEventName::SubagentStart),
+            run_result(
+                Some(0),
+                r#"{"suppressOutput":true,"hookSpecificOutput":{"hookEventName":"SubagentStart","additionalContext":"hidden child context"}}"#,
+                "",
+            ),
+            /*turn_id*/ Some("turn-1".to_string()),
+        );
+
+        assert_eq!(
+            parsed.data,
+            SessionStartHandlerData {
+                should_stop: false,
+                stop_reason: None,
+                additional_contexts_for_model: vec!["hidden child context".to_string()],
+            }
+        );
+        assert_eq!(parsed.completed.turn_id.as_deref(), Some("turn-1"));
+        assert_eq!(parsed.completed.run.status, HookRunStatus::Completed);
+        assert_eq!(parsed.completed.run.entries, Vec::new());
     }
 
     #[test]

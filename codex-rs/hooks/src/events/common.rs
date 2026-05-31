@@ -32,15 +32,24 @@ pub(crate) fn trimmed_non_empty(text: &str) -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AdditionalContextPresentation {
+    Visible,
+    Hidden,
+}
+
 pub(crate) fn append_additional_context(
     entries: &mut Vec<HookOutputEntry>,
     additional_contexts_for_model: &mut Vec<String>,
     additional_context: String,
+    presentation: AdditionalContextPresentation,
 ) {
-    entries.push(HookOutputEntry {
-        kind: HookOutputEntryKind::Context,
-        text: additional_context.clone(),
-    });
+    if presentation == AdditionalContextPresentation::Visible {
+        entries.push(HookOutputEntry {
+            kind: HookOutputEntryKind::Context,
+            text: additional_context.clone(),
+        });
+    }
     additional_contexts_for_model.push(additional_context);
 }
 

@@ -1293,6 +1293,83 @@ async fn session_start_hook_spills_large_additional_context() -> Result<()> {
 }
 
 #[tokio::test]
+async fn session_start_additional_context_stays_out_of_raw_transcript_items() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let server = start_mock_server().await;
+    let response = mount_sse_once(
+        &server,
+        sse(vec![
+            ev_response_created("resp-1"),
+            ev_assistant_message("msg-1", "hello after hidden context"),
+            ev_completed("resp-1"),
+        ]),
+    )
+    .await;
+    let additional_context = "remember the transcript-hidden reef";
+
+    let mut builder = test_codex()
+        .with_pre_build_hook(move |home| {
+            if let Err(error) = write_session_start_hook_with_context(home, additional_context) {
+                panic!("failed to write session start hook test fixture: {error}");
+            }
+        })
+        .with_config(trust_discovered_hooks);
+    let test = builder.build(&server).await?;
+
+    test.codex
+        .submit(Op::UserInput {
+            environments: None,
+            items: vec![UserInput::Text {
+                text: "hello".to_string(),
+                text_elements: Vec::new(),
+            }],
+            final_output_json_schema: None,
+            responsesapi_client_metadata: None,
+            thread_settings: Default::default(),
+        })
+        .await?;
+
+    let mut raw_response_items = Vec::new();
+    loop {
+        let event = timeout(Duration::from_secs(30), test.codex.next_event())
+            .await
+            .context("timed out waiting for turn event")??;
+        match event.msg {
+            EventMsg::RawResponseItem(event) => {
+                raw_response_items.push(serde_json::to_string(&event.item)?);
+            }
+            EventMsg::TurnComplete(_) => break,
+            _ => {}
+        }
+    }
+
+    let request = response.single_request();
+    assert!(
+        request
+            .message_input_texts("developer")
+            .iter()
+            .any(|message| message == additional_context),
+        "hook additionalContext should remain model-visible",
+    );
+    assert!(
+        !raw_response_items
+            .iter()
+            .any(|item| item.contains(additional_context)),
+        "hook additionalContext should not be emitted as raw response items: {raw_response_items:?}",
+    );
+
+    let rollout_path = test.codex.rollout_path().expect("rollout path");
+    let rollout_text = fs::read_to_string(rollout_path)?;
+    assert!(
+        !rollout_text.contains(additional_context),
+        "hook additionalContext should not be persisted to rollout",
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn pre_tool_use_hook_spills_large_additional_context() -> Result<()> {
     skip_if_no_network!(Ok(()));
 

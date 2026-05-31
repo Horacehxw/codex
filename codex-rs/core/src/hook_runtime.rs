@@ -591,7 +591,7 @@ pub(crate) async fn record_additional_contexts(
         return;
     }
 
-    sess.record_conversation_items(turn_context, developer_messages.as_slice())
+    sess.record_into_history(developer_messages.as_slice(), turn_context)
         .await;
 }
 
