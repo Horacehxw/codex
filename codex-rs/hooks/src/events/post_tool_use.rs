@@ -208,6 +208,7 @@ fn parse_completed(
                             &mut entries,
                             &mut additional_contexts_for_model,
                             additional_context,
+                            common::AdditionalContextPresentation::Visible,
                         );
                     }
                     if !parsed.universal.continue_processing {

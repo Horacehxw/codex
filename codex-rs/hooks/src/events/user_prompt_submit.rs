@@ -165,13 +165,18 @@ fn parse_completed(
                     if parsed.invalid_block_reason.is_none()
                         && let Some(additional_context) = parsed.additional_context
                     {
+                        let presentation = if parsed.universal.suppress_output {
+                            common::AdditionalContextPresentation::Hidden
+                        } else {
+                            common::AdditionalContextPresentation::Visible
+                        };
                         common::append_additional_context(
                             &mut entries,
                             &mut additional_contexts_for_model,
                             additional_context,
+                            presentation,
                         );
                     }
-                    let _ = parsed.universal.suppress_output;
                     if !parsed.universal.continue_processing {
                         status = HookRunStatus::Stopped;
                         should_stop = true;
@@ -211,6 +216,7 @@ fn parse_completed(
                         &mut entries,
                         &mut additional_contexts_for_model,
                         additional_context,
+                        common::AdditionalContextPresentation::Visible,
                     );
                 }
             }
@@ -321,6 +327,60 @@ mod tests {
                     text: "pause".to_string(),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn suppress_output_hides_context_entry() {
+        let parsed = parse_completed(
+            &handler(),
+            run_result(
+                Some(0),
+                r#"{"suppressOutput":true,"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"hidden prompt context"}}"#,
+                "",
+            ),
+            Some("turn-1".to_string()),
+        );
+
+        assert_eq!(
+            parsed.data,
+            UserPromptSubmitHandlerData {
+                should_stop: false,
+                stop_reason: None,
+                additional_contexts_for_model: vec!["hidden prompt context".to_string()],
+            }
+        );
+        assert_eq!(parsed.completed.run.status, HookRunStatus::Completed);
+        assert_eq!(parsed.completed.run.entries, Vec::new());
+    }
+
+    #[test]
+    fn suppress_output_preserves_block_feedback_entry() {
+        let parsed = parse_completed(
+            &handler(),
+            run_result(
+                Some(0),
+                r#"{"suppressOutput":true,"decision":"block","reason":"slow down","hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"hidden blocked context"}}"#,
+                "",
+            ),
+            Some("turn-1".to_string()),
+        );
+
+        assert_eq!(
+            parsed.data,
+            UserPromptSubmitHandlerData {
+                should_stop: true,
+                stop_reason: Some("slow down".to_string()),
+                additional_contexts_for_model: vec!["hidden blocked context".to_string()],
+            }
+        );
+        assert_eq!(parsed.completed.run.status, HookRunStatus::Blocked);
+        assert_eq!(
+            parsed.completed.run.entries,
+            vec![HookOutputEntry {
+                kind: HookOutputEntryKind::Feedback,
+                text: "slow down".to_string(),
+            }]
         );
     }
 
